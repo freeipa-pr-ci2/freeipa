@@ -336,6 +336,8 @@ class DogtagInstance(service.Service):
         if self.subsystem == "ACME":
             if pki_version < pki.util.Version("11.0.0"):
                 return
+            elif not os.path.exists(os.path.join(paths.PKI_TOMCAT, 'acme')):
+                return
             elif (
                 pki.util.Version("11.0.0") <= pki_version
                 < pki.util.Version("11.6.0")
@@ -365,7 +367,6 @@ class DogtagInstance(service.Service):
 
         try:
             ipautil.run(args)
-
         except ipautil.CalledProcessError as e:
             logger.critical("failed to uninstall %s instance %s",
                             self.subsystem, e)
@@ -575,6 +576,24 @@ class DogtagInstance(service.Service):
             except RuntimeError as e:
                 logger.error(
                     "certmonger failed to start tracking certificate: %s", e)
+            except dbus.exceptions.DBusException as e:
+                if e._dbus_error_name == "org.freedesktop.DBus.Error.NoReply":
+                    logger.error(
+                        "Timeout encountered starting tracking of '%s'."
+                        "This timeout can be tuned using "
+                        "certmonger_wait_timeout in /etc/ipa/installer.conf.",
+                        nickname
+                    )
+                if self.hsm_enabled:
+                    logger.error(
+                        "On an initial install failure this may leave "
+                        "certificates and keys on the HSM token. These "
+                        "need to be manually cleaned per your HSM-specific "
+                        "documentation before installing IPA again. On a "
+                        "replica install no clean-up should be done (it will "
+                        "destroy your installation."
+                    )
+                raise
 
     def stop_tracking_certificates(self):
         """
